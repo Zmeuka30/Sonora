@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Sonora
+Comment=Music player for Windows and Linux
+Exec=Sonora
+Icon=sonora
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+StartupWMClass=Sonora

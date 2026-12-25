@@ -15,11 +15,17 @@ from .equalizer import EQ_PRESETS, clamp_band
 import sys as _sys
 
 if getattr(_sys, "frozen", False):
-    # Running as PyInstaller bundle: keep each Windows user's profile
-    # (library, settings, cache) in their own LocalAppData folder so the exe
+    # Running as PyInstaller bundle: keep each user's profile
+    # (library, settings, cache) in their own folder so the app
     # can be shared with other people without carrying the author's music.
-    _local_appdata = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-    BASE_DIR = Path(_local_appdata) / "Sonora"
+    if _sys.platform == "win32":
+        _local_appdata = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        BASE_DIR = Path(_local_appdata) / "Sonora"
+    elif _sys.platform == "darwin":
+        BASE_DIR = Path.home() / "Library" / "Application Support" / "Sonora"
+    else:
+        _xdg_data = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+        BASE_DIR = Path(_xdg_data) / "Sonora"
     BASE_DIR.mkdir(parents=True, exist_ok=True)
     BUNDLE_DIR = Path(getattr(_sys, "_MEIPASS", BASE_DIR))
 else:
