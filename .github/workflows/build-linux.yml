@@ -46,6 +46,12 @@ jobs:
           cp assets/sonora.png pkg/Sonora-linux/sonora.png
           tar -czf dist/Sonora-linux-x86_64.tar.gz -C pkg Sonora-linux
 
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sonora-linux-x86_64
+          path: dist/Sonora-linux-x86_64.tar.gz
+
       - name: Upload to release
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
