@@ -1,0 +1,24 @@
+# --- Личные данные и состояние приложения (никогда не публиковать) ---
+config.json
+library.json
+playlists.json
+cache/
+assets/backgrounds/
+assets/avatars/
+
+# --- Сборки и служебные файлы ---
+build/
+dist/
+__pycache__/
+*.py[cod]
+*.tmp
+.venv/
+venv/
+.idea/
+.vscode/
+
+# --- Оригинальный pyc нужен приложению (widgets.py загружает его из app/) ---
+!app/_widgets_orig.cpython-314.pyc
+
+# --- Посторонний проект, лежащий рядом с Sonora ---
+vpngate-win/
