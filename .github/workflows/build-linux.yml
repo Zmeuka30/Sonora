@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build-linux:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
 
@@ -37,7 +37,7 @@ jobs:
             --collect-all imageio_ffmpeg \
             player.py
 
-      - name: Package
+      - name: Package tar.gz
         run: |
           mkdir -p pkg/Sonora-linux
           cp dist/Sonora pkg/Sonora-linux/
@@ -47,14 +47,45 @@ jobs:
           cp assets/sonora.png pkg/Sonora-linux/sonora.png
           tar -czf dist/Sonora-linux-x86_64.tar.gz -C pkg Sonora-linux
 
-      - name: Upload artifact
+      - name: Package .deb
+        run: |
+          VERSION="${{ github.event.release.tag_name || 'v0.0.0-dev' }}"
+          VERSION="${VERSION#v}"
+          DEB="pkg/deb"
+          mkdir -p "$DEB/DEBIAN" "$DEB/usr/bin" "$DEB/usr/share/applications" "$DEB/usr/share/icons/hicolor/256x256/apps"
+          cp dist/Sonora "$DEB/usr/bin/sonora"
+          chmod 755 "$DEB/usr/bin/sonora"
+          cp packaging/linux/sonora.desktop "$DEB/usr/share/applications/sonora.desktop"
+          cp assets/sonora.png "$DEB/usr/share/icons/hicolor/256x256/apps/sonora.png"
+          chmod 644 "$DEB/usr/share/applications/sonora.desktop" "$DEB/usr/share/icons/hicolor/256x256/apps/sonora.png"
+          cat > "$DEB/DEBIAN/control" <<EOF
+          Package: sonora
+          Version: ${VERSION}
+          Section: sound
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Zmeuka30 <Zmeuka30@users.noreply.github.com>
+          Depends: libc6, libasound2 | libasound2t64, libx11-6, libxext6, libxft2, libfontconfig1, libfreetype6
+          Description: Sonora - music player for Windows and Linux
+          EOF
+          dpkg-deb --build "$DEB" "dist/sonora_${VERSION}_amd64.deb"
+
+      - name: Upload tar.gz artifact
         uses: actions/upload-artifact@v4
         with:
           name: Sonora-linux-x86_64
           path: dist/Sonora-linux-x86_64.tar.gz
 
+      - name: Upload deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sonora-linux-deb
+          path: dist/sonora_*_amd64.deb
+
       - name: Upload to release
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/Sonora-linux-x86_64.tar.gz
+          files: |
+            dist/Sonora-linux-x86_64.tar.gz
+            dist/sonora_*_amd64.deb

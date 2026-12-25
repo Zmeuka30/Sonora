@@ -2,7 +2,7 @@
 Type=Application
 Name=Sonora
 Comment=Music player for Windows and Linux
-Exec=Sonora
+Exec=sonora
 Icon=sonora
 Terminal=false
 Categories=AudioVideo;Audio;Player;
