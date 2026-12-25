@@ -587,6 +587,9 @@ class LibraryView(ReorderRowsMixin, BasePage):
             height=238, right_reserved=right, width=width, buttons=specs,
         )
         self._build_body(reset_scroll=False)
+        self._active = True
+        self._dirty = False
+        self._state_sig_cache = self._state_sig()
 
     def _action_specs(self) -> list[dict[str, Any]]:
         return [
@@ -678,9 +681,43 @@ class LibraryView(ReorderRowsMixin, BasePage):
         self.set_banner(eyebrow="БИБЛИОТЕКА", title="Моя библиотека", subtitle=self._subtitle(), right_reserved=right)
         self._build_body()
         self._restore_scroll(top)
+        self._state_sig_cache = self._state_sig()
+
+    def _state_sig(self) -> tuple[Any, ...]:
+        app = self.app
+        tracks = app.library.all()
+        try:
+            favs = tuple(str(i) for i in app.playlists.favorites())
+        except Exception:  # noqa: BLE001
+            favs = ()
+        return (
+            tuple(
+                (str(t.get("id") or ""), str(t.get("title") or ""), str(t.get("uploader") or ""),
+                 str(t.get("duration") or 0), str(t.get("thumbnail") or ""), str(t.get("added_at") or 0))
+                for t in tracks
+            ),
+            tuple(bool(is_cached(str(t.get("id") or ""))) for t in tracks),
+            favs,
+        )
+
+    def on_deactivate(self) -> None:
+        self._active = False
+
+    def on_activate(self, width: int | None = None) -> None:
+        self._active = True
+        if width is not None:
+            self.on_resize(width)
+        if self._dirty or self._state_sig_cache != self._state_sig():
+            self._dirty = False
+            self.refresh(preserve_scroll=True)
+        else:
+            self.on_playback_changed()
 
     # ------------------------------------------------------------- события
     def on_library_changed(self, action: str, track_id: str) -> None:
+        if not getattr(self, "_active", True):
+            self._dirty = True
+            return
         self.refresh(preserve_scroll=(action != "added"))
 
     def on_playback_changed(self) -> None:

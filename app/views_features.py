@@ -104,6 +104,7 @@ class LyricsWindow(ctk.CTkToplevel):
         self._line_times: list[float] = []
         self._line_ranges: list[tuple[str, str]] = []
         self._line_words: list[list[dict[str, Any]]] = []
+        self._line_exact: list[bool] = []
         self._word_tags_all: list[str] = []
         self._word_states: dict[str, tuple[str, bool]] = {}
         self._active_index = -1
@@ -382,6 +383,7 @@ class LyricsWindow(ctk.CTkToplevel):
         self._line_times = []
         self._line_ranges = []
         self._line_words = []
+        self._line_exact = []
         self._active_index = -1
         self._hover_index = -1
         try:
@@ -499,10 +501,11 @@ class LyricsWindow(ctk.CTkToplevel):
 
         if self.synced_lines:
             self._set_mode_chip("СИНХРО ПО СЛОВАМ")
-            self.footer.configure(
-                text=f"Источник: {source} · клик по слову — начать песню с него · колесо мыши — прокрутка",
-            )
             self._render_synced()
+            has_exact = any(self._line_exact)
+            hint = ("клик по слову — начать песню с него" if has_exact
+                    else "клик по строке — начать песню с этого места")
+            self.footer.configure(text=f"Источник: {source} · {hint} · колесо мыши — прокрутка")
             self._update_highlight(force=True)
             self._update_time_chip()
         elif self.plain_text.strip():
@@ -566,6 +569,7 @@ class LyricsWindow(ctk.CTkToplevel):
                 })
             self._line_words.append(line_words)
             self._apply_word_sync(i, line_words)
+            self._line_exact.append(bool(line_words) and all(w.get("exact") for w in line_words))
             self._line_times.append(t)
             self._line_widgets.append({
                 "tag": line_tag, "start": start_idx, "end": end_idx,
@@ -710,6 +714,13 @@ class LyricsWindow(ctk.CTkToplevel):
         if not words:
             return
         p = self.p
+        exact = index < len(self._line_exact) and self._line_exact[index]
+        if not exact:
+            # Точных времён слов у этой строки нет: не гадаем, какое слово
+            # сейчас поёт, а подсвечиваем строку целиком, пока она звучит.
+            for word in words:
+                self._style_word(word["tag"], p.accent_text, False, force=force)
+            return
         for word in words:
             start, end = float(word["start"]), float(word["end"])
             if pos >= end:

@@ -912,6 +912,7 @@ class SonoraApp(ctk.CTk):
         self.current_view_name = "home"
         self.current_view = None
         self._home_view = None
+        self._library_view = None
         self.switch_view("home", force=True)
 
         # bindings / loops
@@ -1019,8 +1020,13 @@ class SonoraApp(ctk.CTk):
         old_view = self.current_view
         if old_view is not None:
             cached_home = getattr(self, "_home_view", None)
-            if old_view is cached_home and name != "home" and not force:
-                # главную не пересобираем заново: прячем и покажем в следующий раз
+            cached_library = getattr(self, "_library_view", None)
+            keep = (not force) and (
+                (old_view is cached_home and name != "home")
+                or (old_view is cached_library and name != "library")
+            )
+            if keep:
+                # главную и библиотеку не пересобираем заново: прячем и покажем в следующий раз
                 try:
                     old_view.on_deactivate()
                 except Exception:
@@ -1032,6 +1038,8 @@ class SonoraApp(ctk.CTk):
             else:
                 if old_view is cached_home:
                     self._home_view = None
+                if old_view is cached_library:
+                    self._library_view = None
                 try:
                     old_view.destroy()
                 except Exception:
@@ -1064,7 +1072,29 @@ class SonoraApp(ctk.CTk):
                 self.current_view = HomeView(self, self.content_host, width=width)
                 self._home_view = self.current_view
         elif name == "library":
-            self.current_view = LibraryView(self, self.content_host, width=width)
+            view = self._library_view if not force else None
+            if view is not None:
+                try:
+                    alive = bool(view.winfo_exists())
+                except Exception:
+                    alive = False
+                if alive:
+                    self.current_view = view
+                    try:
+                        view.grid()
+                        view.on_activate(width=width)
+                    except Exception:
+                        self._library_view = None
+                        self.current_view = None
+                        try:
+                            view.destroy()
+                        except Exception:
+                            pass
+                else:
+                    self._library_view = None
+            if self.current_view is None:
+                self.current_view = LibraryView(self, self.content_host, width=width)
+                self._library_view = self.current_view
         elif name == "favorites":
             self.current_view = PlaylistView(self, self.content_host, width=width, mode="favorites")
         elif name == "recent":
@@ -2191,6 +2221,12 @@ class SonoraApp(ctk.CTk):
         if view is not None and hasattr(view, "on_favorite_changed"):
             try:
                 view.on_favorite_changed(str(track_id))
+            except Exception:
+                pass
+        cached_library = getattr(self, "_library_view", None)
+        if cached_library is not None and cached_library is not view:
+            try:
+                cached_library.on_favorite_changed(str(track_id))
             except Exception:
                 pass
 
@@ -3433,6 +3469,12 @@ class SonoraApp(ctk.CTk):
                     cached_home.on_cover_ready(tid)
                 except Exception:
                     pass
+            cached_library = getattr(self, "_library_view", None)
+            if cached_library is not None and cached_library is not view:
+                try:
+                    cached_library.on_cover_ready(tid)
+                except Exception:
+                    pass
             if tid == self.current_id:
                 try:
                     self.player_bar.update_playback()
@@ -3499,6 +3541,12 @@ class SonoraApp(ctk.CTk):
         if view is not None and hasattr(view, "on_download_event"):
             try:
                 view.on_download_event(tid, status)
+            except Exception:
+                pass
+        cached_library = getattr(self, "_library_view", None)
+        if cached_library is not None and cached_library is not view:
+            try:
+                cached_library.on_download_event(tid, status)
             except Exception:
                 pass
         # If this track finished downloading and it's the one we want to play
