@@ -42,10 +42,16 @@ python player.py
 - `app/views_features.py` — окна текста песни и эквалайзера.
 - `app/views_settings.py` — «Мой аккаунт» и «Внешний вид».
 - `app/yt.py` — поиск и загрузка с YouTube, предпросмотр.
+- `app/proxy.py` — ручной прокси и автоподхват локального прокси.
+- `app/global_hotkeys.py` — глобальные медиаклавиши клавиатуры.
 - `app/audio.py`, `app/equalizer.py` — воспроизведение и эквалайзер.
 - `app/config.py`, `app/playlists.py`, `app/lyrics.py` — данные, подборки и тексты песен.
 - `app/art.py`, `app/theme.py`, `app/icons.py`, `app/widgets.py`, `app/festive.py` — оформление и интерфейс.
-- `assets/` — иконка приложения и пользовательские файлы.
+- `assets/` — иконка приложения и пользовательские файлы (`avatars/`, `backgrounds/`).
+- `requirements.txt` — список зависимостей Python.
+- `Sonora.spec` — файл сборки приложения (PyInstaller).
+- `config.json`, `library.json` — сохранённые настройки и библиотека (создаются при работе).
+- `build/`, `dist/` — результаты сборки, `cache/` — кэш загруженных треков.
 
 ## Примечания
 
