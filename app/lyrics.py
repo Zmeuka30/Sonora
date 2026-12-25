@@ -1,9 +1,11 @@
 """Поиск текстов песен через LRCLIB, разбор LRC и кэширование."""
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import re
 import time
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -17,7 +19,15 @@ except Exception:  # noqa: BLE001
 
 LRCLIB_SEARCH_URL = "https://lrclib.net/api/search"
 LYRICS_OVH_URL = "https://api.lyrics.ovh/v1"
+GENIUS_SEARCH_URL = "https://genius.com/api/search/multi"
 USER_AGENT = "Sonora/1.0 (Windows music player; lyrics via LRCLIB)"
+GENIUS_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+    ),
+    "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.8",
+}
 # Версия формата кэша: 2 — строки и слова из точной расширенной синхронизации LRCLIB.
 LYRICS_FORMAT_VERSION = 2
 
@@ -31,7 +41,7 @@ _NOISE_RE = re.compile(
     r"music\s*video|lyrics?|lyric\s*video|visuali[sz]er|audio|hd|hq|4k|"
     r"remaster(?:ed)?(?:\s*\d{4})?|live|sped\s*up|slowed(?:\s*\+\s*reverb)?|"
     r"nightcore|prod\.?[^)\]\}]*|clip\s*officiel|премьера|клип|лирик[а-я]*|"
-    r"текст\s*песни|караоке|karaoke)\s*[\)\]\}]\s*",
+    r"текст\s*песни|караоке|karaoke)[^)\]\}]*[\)\]\}]\s*",
     re.IGNORECASE,
 )
 
@@ -356,15 +366,182 @@ def _fetch_lyrics_ovh(track: dict[str, Any], proxies: dict[str, str] | None, tim
                 "track_id": tid,
                 "found": True,
                 "synced": [],
+                "word_sync": [],
                 "plain": text,
                 "instrumental": False,
                 "source": "Lyrics.ovh",
                 "matched_title": song,
                 "matched_artist": artist,
                 "fetched_at": time.time(),
+                "format_version": LYRICS_FORMAT_VERSION,
             }
         except Exception:
             continue
+    return None
+
+
+_VOID_TAGS = {
+    "area", "base", "br", "col", "embed", "hr", "img", "input",
+    "link", "meta", "param", "source", "track", "wbr",
+}
+_GENIUS_TRANSLATION_RE = re.compile(
+    r"translat|перевод|çeviri|traducci|tradução|türkçe|romaji|romanized|"
+    r"english|español|français|deutsch|polski|italiano",
+    re.IGNORECASE,
+)
+
+
+class _GeniusLyricsParser(HTMLParser):
+    """Вытаскивает текст из блоков data-lyrics-container="true" на странице Genius."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._stack: list[tuple[str, bool, bool]] = []
+        self._lyrics_depth = 0
+        self._skip_depth = 0
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag = tag.lower()
+        if tag in _VOID_TAGS:
+            if tag == "br" and self._lyrics_depth > 0 and self._skip_depth == 0:
+                self.parts.append("\n")
+            return
+        attr = {str(k): str(v or "") for k, v in attrs}
+        is_lyrics = attr.get("data-lyrics-container") == "true"
+        is_excluded = attr.get("data-exclude-from-selection") == "true"
+        self._stack.append((tag, is_lyrics, is_excluded))
+        if is_lyrics:
+            self._lyrics_depth += 1
+        if is_excluded:
+            self._skip_depth += 1
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() == "br" and self._lyrics_depth > 0 and self._skip_depth == 0:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        tag = tag.lower()
+        if tag in _VOID_TAGS:
+            return
+        for i in range(len(self._stack) - 1, -1, -1):
+            if self._stack[i][0] == tag:
+                popped = self._stack[i:]
+                del self._stack[i:]
+                closed_lyrics = False
+                for _t, is_lyrics, is_excluded in reversed(popped):
+                    if is_excluded:
+                        self._skip_depth = max(0, self._skip_depth - 1)
+                    if is_lyrics:
+                        self._lyrics_depth = max(0, self._lyrics_depth - 1)
+                        closed_lyrics = True
+                if closed_lyrics and self._lyrics_depth == 0:
+                    self.parts.append("\n")
+                break
+
+    def handle_data(self, data: str) -> None:
+        if self._lyrics_depth > 0 and self._skip_depth == 0:
+            self.parts.append(data)
+
+
+def _parse_genius_lyrics(html: str) -> str:
+    parser = _GeniusLyricsParser()
+    try:
+        parser.feed(str(html or ""))
+        parser.close()
+    except Exception:  # noqa: BLE001
+        return ""
+    text = "".join(parser.parts).replace("\r\n", "\n").replace("\r", "\n")
+    lines: list[str] = []
+    for raw in text.split("\n"):
+        line = raw.strip()
+        if line.lower() == "embed":
+            continue
+        if not line and (not lines or not lines[-1]):
+            continue
+        lines.append(line)
+    return "\n".join(lines).strip()
+
+
+def _genius_hit_score(hit: dict[str, Any], artist: str, song: str) -> int:
+    title = str(hit.get("title") or "")
+    url = str(hit.get("url") or "")
+    if not url or "/artists/" in url:
+        return -100
+    if _GENIUS_TRANSLATION_RE.search(title) or _GENIUS_TRANSLATION_RE.search(url):
+        return -100
+    tl = title.lower()
+    score = 0
+    sl = song.lower().strip()
+    if sl and sl in tl:
+        score += 3
+    song_words = [w for w in re.findall(r"\w+", sl) if len(w) > 2]
+    if song_words:
+        score += sum(2 for w in song_words if w in tl)
+    if artist and artist.lower() in tl:
+        score += 2
+    if url.endswith("-lyrics"):
+        score += 1
+    return score
+
+
+def _fetch_lyrics_genius(track: dict[str, Any], proxies: dict[str, str] | None, timeout: float) -> dict[str, Any] | None:
+    """Запасной источник — Genius (обычный текст без синхронизации)."""
+    tid = str(track.get("id") or "")
+    headers = dict(GENIUS_HEADERS)
+    headers["Accept"] = "application/json"
+    for artist, song in _ovh_variants(track):
+        query = f"{artist} {song}".strip()
+        if not query:
+            continue
+        try:
+            resp = requests.get(
+                GENIUS_SEARCH_URL, params={"q": query}, headers=headers,
+                proxies=proxies, timeout=(min(4.0, timeout), min(8.0, timeout)),
+            )
+            if resp.status_code != 200:
+                continue
+            data = resp.json()
+        except Exception:  # noqa: BLE001
+            continue
+        hits: list[dict[str, Any]] = []
+        for section in (data or {}).get("response", {}).get("sections", []) or []:
+            for hit in (section or {}).get("hits", []) or []:
+                result = (hit or {}).get("result") or {}
+                if isinstance(result, dict) and result.get("url"):
+                    hits.append(result)
+        ranked = sorted(
+            ((_genius_hit_score(h, artist, song), h) for h in hits),
+            key=lambda pair: pair[0], reverse=True,
+        )
+        for score, hit in ranked[:3]:
+            if score <= 0:
+                break
+            try:
+                page = requests.get(
+                    str(hit["url"]), headers=GENIUS_HEADERS, proxies=proxies,
+                    timeout=(min(4.0, timeout), min(10.0, timeout)),
+                )
+                if page.status_code != 200:
+                    continue
+                text = _parse_genius_lyrics(page.text)
+            except Exception:  # noqa: BLE001
+                continue
+            if not text:
+                continue
+            return {
+                "track_id": tid,
+                "found": True,
+                "synced": [],
+                "word_sync": [],
+                "plain": text,
+                "instrumental": False,
+                "source": "Genius",
+                "matched_title": str(hit.get("title") or song),
+                "matched_artist": artist,
+                "fetched_at": time.time(),
+                "format_version": LYRICS_FORMAT_VERSION,
+            }
     return None
 
 
@@ -379,7 +556,7 @@ def fetch_lyrics(track: dict[str, Any], proxy_url: str = "", *, timeout: float =
         duration = 0.0
     proxies = _proxy_dict(proxy_url)
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
-    lrclib_timeout = (min(3.5, timeout), min(6.0, timeout))
+    lrclib_timeout = (min(2.5, timeout), min(4.0, timeout))
     for params in _search_queries(track):
         try:
             resp = requests.get(
@@ -399,9 +576,24 @@ def fetch_lyrics(track: dict[str, Any], proxy_url: str = "", *, timeout: float =
         except Exception:
             # сеть недоступна/таймаут — нет смысла повторять остальные варианты запроса
             break
-    fallback = _fetch_lyrics_ovh(track, proxies, min(8.0, timeout))
-    if fallback:
-        return fallback
+    # Запасные источники опрашиваем параллельно: lyrics.ovh (быстрый API) и
+    # Genius (находит русские песни, которых нет в lyrics.ovh).
+    fallback_timeout = min(5.0, timeout)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="sonora-lyrics-src") as pool:
+        ovh_future = pool.submit(_fetch_lyrics_ovh, track, proxies, fallback_timeout)
+        genius_future = pool.submit(_fetch_lyrics_genius, track, proxies, fallback_timeout)
+        try:
+            ovh_result = ovh_future.result()
+        except Exception:  # noqa: BLE001
+            ovh_result = None
+        try:
+            genius_result = genius_future.result()
+        except Exception:  # noqa: BLE001
+            genius_result = None
+    if ovh_result:
+        return ovh_result
+    if genius_result:
+        return genius_result
     return None
 
 
