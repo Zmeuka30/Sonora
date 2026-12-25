@@ -19,6 +19,8 @@ python player.py
 
 Для Ubuntu/Debian есть пакет `sonora_1.0.0_amd64.deb`: скачайте его и установите командой `sudo apt install ./sonora_1.0.0_amd64.deb` — недостающие зависимости система скачает сама, а «Sonora» появится в меню приложений.
 
+Для любого Linux есть `Sonora-x86_64.AppImage`: скачайте, сделайте исполняемым (`chmod +x Sonora-x86_64.AppImage`) и запустите. Если в системе нет `libfuse2`, запустите с ключом `--appimage-extract-and-run`.
+
 Запуск из исходников:
 
 ```bash

@@ -70,6 +70,25 @@ jobs:
           EOF
           dpkg-deb --build "$DEB" "dist/sonora_${VERSION}_amd64.deb"
 
+      - name: Build AppImage
+        run: |
+          mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/256x256/apps
+          cp dist/Sonora AppDir/usr/bin/sonora
+          chmod +x AppDir/usr/bin/sonora
+          cp packaging/linux/sonora.desktop AppDir/sonora.desktop
+          cp packaging/linux/sonora.desktop AppDir/usr/share/applications/sonora.desktop
+          cp assets/sonora.png AppDir/sonora.png
+          cp assets/sonora.png AppDir/usr/share/icons/hicolor/256x256/apps/sonora.png
+          cat > AppDir/AppRun <<'EOF'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          exec "$HERE/usr/bin/sonora" "$@"
+          EOF
+          chmod +x AppDir/AppRun
+          wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O appimagetool
+          chmod +x appimagetool
+          ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir dist/Sonora-x86_64.AppImage
+
       - name: Upload tar.gz artifact
         uses: actions/upload-artifact@v4
         with:
@@ -82,6 +101,12 @@ jobs:
           name: Sonora-linux-deb
           path: dist/sonora_*_amd64.deb
 
+      - name: Upload AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sonora-linux-appimage
+          path: dist/Sonora-x86_64.AppImage
+
       - name: Upload to release
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
@@ -89,3 +114,4 @@ jobs:
           files: |
             dist/Sonora-linux-x86_64.tar.gz
             dist/sonora_*_amd64.deb
+            dist/Sonora-x86_64.AppImage
