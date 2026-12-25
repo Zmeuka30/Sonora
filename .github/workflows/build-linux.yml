@@ -43,6 +43,7 @@ jobs:
           cp dist/Sonora pkg/Sonora-linux/
           cp packaging/linux/sonora.desktop pkg/Sonora-linux/
           cp packaging/linux/install.sh pkg/Sonora-linux/
+          chmod +x pkg/Sonora-linux/install.sh
           cp assets/sonora.png pkg/Sonora-linux/sonora.png
           tar -czf dist/Sonora-linux-x86_64.tar.gz -C pkg Sonora-linux
 
